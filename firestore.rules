@@ -1,0 +1,61 @@
+// firestore.rules
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper function: check if the current user is admin
+    function isAdmin() {
+      return request.auth != null &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    // Users collection
+    match /users/{userId} {
+      // Any authenticated user can read their OWN document (needed for fetchUserRole)
+      allow get: if request.auth != null &&
+        (request.auth.uid == userId || isAdmin());
+
+      // Admin can list all users
+      allow list: if isAdmin();
+
+      // Authenticated user can create their own document (on registration)
+      allow create: if request.auth != null && request.auth.uid == userId;
+
+      // User can update their own doc; admin can update any
+      allow update: if request.auth != null &&
+        (request.auth.uid == userId || isAdmin());
+
+      // Only admin can delete
+      allow delete: if isAdmin();
+    }
+
+    // Orders collection
+    match /orders/{orderId} {
+      // User reads their own order; admin reads any
+      allow get: if request.auth != null &&
+        (resource.data.userId == request.auth.uid || isAdmin());
+
+      // Admin lists all orders; authenticated user lists only their own
+      allow list: if request.auth != null &&
+        (resource.data.userId == request.auth.uid || isAdmin());
+
+      // Authenticated user can create an order for themselves
+      allow create: if request.auth != null &&
+        request.resource.data.userId == request.auth.uid;
+
+      // User can edit device/issue/phone while status is still "new"
+      // Admin can update anything (status, comment, etc.)
+      allow update: if isAdmin() ||
+        (request.auth != null &&
+         resource.data.userId == request.auth.uid &&
+         resource.data.status == 'new' &&
+         request.resource.data.status == 'new' &&
+         request.resource.data.userId == request.auth.uid);
+
+      // User can delete their own order; admin can delete any
+      allow delete: if request.auth != null &&
+        (resource.data.userId == request.auth.uid || isAdmin());
+    }
+  }
+}
